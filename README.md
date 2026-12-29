@@ -100,7 +100,7 @@ incomplete or out of date.
 
 ```bash
 uv sync
-uv run pytest              # 43 offline tests: indicators, tickers, HTTP retry/crumb logic, tools
+uv run pytest              # 47 offline tests: indicators, tickers, HTTP retry/crumb logic, tools
 uv run pytest -m live      # 4 smoke tests against the real endpoints
 uv run ruff check .
 ```
