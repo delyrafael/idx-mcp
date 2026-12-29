@@ -89,3 +89,52 @@ async def test_quote_summary_rejects_html_crumb():
     with pytest.raises(DataError, match="session"):
         await client.quote_summary("BBCA.JK", ["price"])
     await client.aclose()
+
+
+SUMMARY_OK = {"quoteSummary": {"result": [{"price": {}}]}}
+
+
+def mock_session():
+    respx.get(yahoo.COOKIE_URL).mock(return_value=httpx.Response(404))
+    respx.get(yahoo.CRUMB_URL).mock(return_value=httpx.Response(200, text="crumb"))
+
+
+@respx.mock
+@pytest.mark.parametrize("status", [429, 503])
+async def test_quote_summary_retries_then_succeeds(status):
+    mock_session()
+    route = respx.get(yahoo.SUMMARY_URL.format(symbol="BBCA.JK")).mock(side_effect=[
+        httpx.Response(status), httpx.Response(200, json=SUMMARY_OK),
+    ])
+    client = YahooClient()
+    assert await client.quote_summary("BBCA.JK", ["price"]) == {"price": {}}
+    assert route.call_count == 2
+    await client.aclose()
+
+
+@respx.mock
+async def test_quote_summary_gives_up_after_three_attempts():
+    mock_session()
+    route = respx.get(yahoo.SUMMARY_URL.format(symbol="BBCA.JK")).mock(
+        return_value=httpx.Response(503)
+    )
+    client = YahooClient()
+    with pytest.raises(DataError, match="unavailable"):
+        await client.quote_summary("BBCA.JK", ["price"])
+    assert route.call_count == 3
+    await client.aclose()
+
+
+@respx.mock
+async def test_quote_summary_caches_per_symbol_and_modules():
+    mock_session()
+    route = respx.get(yahoo.SUMMARY_URL.format(symbol="BBCA.JK")).mock(
+        return_value=httpx.Response(200, json=SUMMARY_OK)
+    )
+    client = YahooClient()
+    await client.quote_summary("BBCA.JK", ["price"])
+    await client.quote_summary("BBCA.JK", ["price"])
+    assert route.call_count == 1
+    await client.quote_summary("BBCA.JK", ["financialData"])
+    assert route.call_count == 2
+    await client.aclose()
